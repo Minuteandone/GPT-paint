@@ -44,6 +44,16 @@ def over(dst, src, opacity=1, mode="normal"):
             blend = x * y / 255
         elif mode == "screen":
             blend = 255 - (255 - x) * (255 - y) / 255
+        elif mode == "overlay":
+            blend = 2*x*y/255 if x<128 else 255-2*(255-x)*(255-y)/255
+        elif mode == "add":
+            blend = min(255,x+y)
+        elif mode == "darken":
+            blend = min(x,y)
+        elif mode == "lighten":
+            blend = max(x,y)
+        elif mode == "difference":
+            blend = abs(x-y)
         result.append(round((s * ((1-d)*y + d*blend) + d*(1-s)*x) / a))
     return bytes(result + [round(255*a)])
 

@@ -137,6 +137,12 @@ class Scene:
             matrix,opacity,visible = self._world(n["name"])
             local = Drawing(self.width,self.height)
             local.quality = self.quality
+            if "raster" in n:
+                w,h = n["raster_size"]
+                raw = zlib.decompressobj().decompress(base64.b64decode(n["raster"]),4*w*h+1)
+                if len(raw)!=4*w*h:
+                    raise ValueError("Invalid object raster")
+                local.paste((w,h,raw),0,0)
             for cmd in n["commands"]:
                 args = dict(cmd)
                 op = args.pop("op")

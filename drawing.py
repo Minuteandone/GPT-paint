@@ -28,7 +28,7 @@ class Canvas(RasterCanvas):
 
     def configure(self, name=None, opacity=None, mode=None, visible=None):
         layer = self.layers[self.active]
-        if mode is not None and mode not in ("normal","multiply","screen"):
+        if mode is not None and mode not in ("normal","multiply","screen","overlay","add","darken","lighten","difference"):
             raise ValueError("Unknown blend mode")
         if opacity is not None and not 0 <= opacity <= 1:
             raise ValueError("Opacity must be in [0,1]")
