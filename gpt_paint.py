@@ -28,6 +28,10 @@ def rgba(value):
 
 
 def over(dst, src, opacity=1, mode="normal"):
+    if src[3] == 0 or opacity == 0:
+        return bytes(dst) if dst[3] else bytes(4)
+    if mode == "normal" and src[3] == 255 and opacity == 1:
+        return bytes(src)
     s = src[3] / 255 * opacity
     d = dst[3] / 255
     a = s + d * (1 - s)
@@ -135,8 +139,18 @@ class Canvas:
         for (x,y), (u,v) in zip(points, points[1:] or points):
             dx, dy = u-x, v-y
             length = dx*dx + dy*dy
-            for j in range(max(0, math.floor(min(y,v)-radius)), min(self.height, math.ceil(max(y,v)+radius)+1)):
-                for i in range(max(0, math.floor(min(x,u)-radius)), min(self.width, math.ceil(max(x,u)+radius)+1)):
+            reach = radius + .5
+            for j in range(max(0, math.floor(min(y,v)-reach)), min(self.height, math.ceil(max(y,v)+reach)+1)):
+                # Only visit the portion of a long diagonal near this scanline.
+                if dy:
+                    near, far = sorted(((j-reach-y)/dy, (j+reach-y)/dy))
+                    start = x + dx*max(0,min(1,near))
+                    end = x + dx*max(0,min(1,far))
+                else:
+                    start,end = x,u
+                left = max(0, math.floor(min(start,end)-reach))
+                right = min(self.width, math.ceil(max(start,end)+reach)+1)
+                for i in range(left,right):
                     t = max(0, min(1, ((i-x)*dx+(j-y)*dy)/length)) if length else 0
                     distance = math.hypot(i-x-t*dx, j-y-t*dy)
                     amount = min(1, (radius+.5-distance)/max(1, radius*softness))
