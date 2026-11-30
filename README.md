@@ -62,3 +62,7 @@ JSON also has activate(index), inspect(), copy(box) and paste(x,y). Coordinates 
 Use modest canvas sizes for interactive revisions. One 1024 × 1024 layer uses 4 MiB before temporary buffers. Checkpoints copy all layers. A .gpaint project is a ZIP of versioned JSON metadata and raw layer pixels. Save separate project versions to keep history across processes.
 
 Run `python -S -m unittest -v` for tests, or `python gpt_paint.py pond.gpaint preview.png` to flatten an existing project.
+
+## Agent drawing and inspection
+
+Run `python -S agent_demo.py` to generate a layered frog portrait, a magnified preview and a coordinate-labeled detail. The JSON and Python interfaces support cubic filled paths, independently colored outlines and optional supersampled fills. Use `layer_info` for exact occupied bounds, `region_preview` for detail views and `difference` to compare two composites. See [AGENTS.md](AGENTS.md) for examples and coordinate conventions, or run `python paint.py --operations` to print command signatures.
