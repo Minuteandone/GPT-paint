@@ -1,0 +1,122 @@
+"""Extended editing tools. Import Canvas from this module for the full API."""
+import math
+from gpt_paint import Canvas as RasterCanvas, rgba
+
+# Compact built-in 3x5 pixel font, each row encoded as a three-bit octal digit.
+GLYPHS = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,!?:-+/",
+    "25755 65656 34443 65556 74647 74644 34553 55755 72227 11152 55655 44447 57755 57775 25552 65644 25573 65655 34216 72222 55557 55552 55775 55255 55222 71247 75557 26227 71247 71217 55711 74617 74657 71111 75757 75717 00000 00002 00024 22202 71202 02020 00700 02720 11244".split()))
+
+
+class Canvas(RasterCanvas):
+    def text(self, x, y, message, color, scale=1):
+        """ASCII pixel lettering. Newlines advance six scaled pixels."""
+        if not isinstance(scale,int) or scale < 1:
+            raise ValueError("Scale must be a positive integer")
+        start = x
+        for char in message.upper():
+            if char == "\n":
+                x, y = start, y+6*scale
+                continue
+            for row, bits in enumerate(GLYPHS.get(char, GLYPHS["?"])):
+                for col in range(3):
+                    if int(bits) & (4 >> col):
+                        left, top = x+col*scale, y+row*scale
+                        self.rectangle((left,top,left+scale,top+scale),color)
+            x += 4*scale
+
+    def configure(self, name=None, opacity=None, mode=None, visible=None):
+        layer = self.layers[self.active]
+        if mode is not None and mode not in ("normal","multiply","screen"):
+            raise ValueError("Unknown blend mode")
+        if opacity is not None and not 0 <= opacity <= 1:
+            raise ValueError("Opacity must be in [0,1]")
+        for key,value in (("name",name),("opacity",opacity),("mode",mode),("visible",visible)):
+            if value is not None:
+                layer[key] = value
+
+    def duplicate(self):
+        layer = self.layers[self.active].copy()
+        layer["pixels"] = layer["pixels"].copy()
+        layer["name"] += " copy"
+        self.active += 1
+        self.layers.insert(self.active, layer)
+
+    def reorder(self, index):
+        if not 0 <= index < len(self.layers):
+            raise IndexError(index)
+        self.layers.insert(index,self.layers.pop(self.active))
+        self.active = index
+
+    def delete_layer(self):
+        if len(self.layers) == 1:
+            raise ValueError("Keep at least one layer")
+        self.layers.pop(self.active)
+        self.active = min(self.active,len(self.layers)-1)
+
+    def transform(self, dx=0, dy=0, angle=0, sx=1, sy=1, center=None):
+        """Transform entire active layer around its center, nearest-neighbor.
+        Positive angles turn clockwise. Negative scales mirror the layer.
+        """
+        if sx == 0 or sy == 0:
+            raise ValueError("Scale must be nonzero")
+        cx,cy = center or ((self.width-1)/2,(self.height-1)/2)
+        c,s = math.cos(math.radians(angle)),math.sin(math.radians(angle))
+        src = self.pixels
+        dst = bytearray(len(src))
+        for y in range(self.height):
+            for x in range(self.width):
+                u,v = x-dx-cx,y-dy-cy
+                i,j = round(cx+(c*u+s*v)/sx), round(cy+(-s*u+c*v)/sy)
+                if 0 <= i < self.width and 0 <= j < self.height:
+                    a,b = 4*(y*self.width+x),4*(j*self.width+i)
+                    dst[a:a+4] = src[b:b+4]
+        self.layers[self.active]["pixels"] = dst
+
+    def crop(self, box):
+        l,t,r,b = box
+        if not (0 <= l < r <= self.width and 0 <= t < b <= self.height):
+            raise ValueError("Crop outside canvas")
+        active = self.active
+        for self.active, layer in enumerate(self.layers):
+            layer["pixels"] = bytearray(self.copy_region(box)[2])
+        self.width,self.height,self.active = r-l,b-t,active
+        self.select()
+
+    def adjust(self, effect, amount=1):
+        """Apply grayscale, invert, brightness or contrast to selected pixels."""
+        if effect not in ("grayscale","invert","brightness","contrast"):
+            raise ValueError("Unknown adjustment")
+        for y in range(self.height):
+            for x in range(self.width):
+                if not self._inside(x,y):
+                    continue
+                rgb = self.sample(x,y)[:3]
+                if effect == "grayscale":
+                    rgb = [round(sum(a*b for a,b in zip(rgb,(.299,.587,.114))))]*3
+                elif effect == "invert":
+                    rgb = [255-v for v in rgb]
+                elif effect == "contrast":
+                    rgb = [(v-128)*amount+128 for v in rgb]
+                else:
+                    rgb = [v*amount for v in rgb]
+                i = 4*(y*self.width+x)
+                self.pixels[i:i+3] = bytes(max(0,min(255,round(v))) for v in rgb)
+
+    def curve(self, controls, color, width=1, softness=0):
+        """Cubic Bezier brush stroke from four control points."""
+        a,b,c,d = controls
+        length = sum(math.dist(u,v) for u,v in ((a,b),(b,c),(c,d)))
+        steps = max(1, math.ceil(length/2))
+        points = []
+        for i in range(steps+1):
+            t = i/steps
+            points.append(tuple((1-t)**3*a[k]+3*(1-t)**2*t*b[k]+
+                                3*(1-t)*t*t*c[k]+t**3*d[k] for k in (0,1)))
+        self.stroke(points,color,width,softness)
+
+    def import_image(self, path, x=0, y=0):
+        """Optional Pillow integration for local image files, pasted on active layer."""
+        from PIL import Image
+        with Image.open(path) as image:
+            image = image.convert("RGBA")
+            self.paste((*image.size,image.tobytes()),x,y)
