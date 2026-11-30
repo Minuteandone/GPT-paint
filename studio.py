@@ -199,3 +199,12 @@ class Canvas(AgentTools,Geometry,Painting,Animation,Scene,Project,Drawing):
             for x in range(self.width):
                 i = 4*((y%h)*w+x%w)
                 self.pixel(x,y,data[i:i+4])
+
+    def object_info(self,name):
+        layer = self._layer(name)
+        node = layer["node"]
+        info = self.layer_info(self.layers.index(layer))
+        matrix,opacity,visible = self._world(name)
+        info.update(parent=node["parent"],tags=node["tags"],world_matrix=list(matrix),
+                    opacity=opacity,visible=visible,anchors={k:self.anchor(name,k) for k in node["anchors"]})
+        return info

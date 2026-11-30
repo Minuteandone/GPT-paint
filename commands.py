@@ -15,7 +15,7 @@ keyframe onion_skin contact_sheet export_animation define_brush brush pattern te
 perspective deform_mesh set_quality set_loop define_font bitmap_text clip_to preview
 save_brush load_brush compact_layer smudge edit_frame save_texture load_texture
 """.split())
-REPORTS = {"sample","layer_info","difference","anchor","statistics","extract_palette","complementary"}
+REPORTS = {"sample","layer_info","object_info","difference","anchor","statistics","extract_palette","complementary"}
 
 
 def dispatch(canvas,commands):

@@ -294,6 +294,7 @@ class Workshop(unittest.TestCase):
         go("add_object",name="part",commands=part,anchors={"tip":[2,2]})
         go("edit_object",name="part",x=1)
         go("anchor",name="part",anchor="tip")
+        go("object_info",name="part")
         go("duplicate_object",source="part",name="twin")
         go("align_objects",names=["part","twin"])
         go("save_asset",name="part",path=p("asset.json"))

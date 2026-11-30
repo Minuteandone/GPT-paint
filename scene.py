@@ -135,12 +135,21 @@ class Scene:
         return Object(self,name)
 
     def refresh_objects(self):
+        cache = self.__dict__.setdefault("_object_cache",{})
+        alive = set()
         for layer in self.layers:
             n = layer.get("node")
             if not n:
                 continue
             matrix,opacity,visible = self._world(n["name"])
             sw,sh = n.get("source_size",(self.width,self.height))
+            fingerprint = (matrix,sw,sh,self.width,self.height,self.quality,n["tint"],
+                           json.dumps(n["commands"],sort_keys=True),n.get("raster"))
+            alive.add(n["name"])
+            previous = cache.get(n["name"])
+            if previous and previous[0] is layer and previous[1]==fingerprint:
+                layer.update(opacity=opacity,visible=visible)
+                continue
             local = Drawing(sw,sh)
             local.quality = self.quality
             if "raster" in n:
@@ -172,6 +181,9 @@ class Scene:
                             dst[i:i+4] = src[j:j+4]
                 src = dst
             layer.update(pixels=src,opacity=opacity,visible=visible)
+            cache[n["name"]] = layer,fingerprint
+        for key in set(cache)-alive:
+            del cache[key]
 
     def duplicate_object(self,source,name):
         nodes = [copy.deepcopy(l["node"]) for l in self.layers if "node" in l]
@@ -199,6 +211,7 @@ class Scene:
             if layer.get("node",{}).get("parent")==name:
                 self.rasterize(layer["node"]["name"])
         self._layer(name).pop("node")
+        self.__dict__.get("_object_cache",{}).pop(name,None)
 
     def align_objects(self,names,axis="x",distribute=False):
         if axis not in ("x","y") or not names:
