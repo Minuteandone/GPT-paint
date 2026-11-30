@@ -1,6 +1,6 @@
 """Extended editing tools. Import Canvas from this module for the full API."""
 import math
-from gpt_paint import Canvas as RasterCanvas, rgba
+from raster_core import Canvas as RasterCanvas, rgba
 
 # Compact built-in 3x5 pixel font, each row encoded as a three-bit octal digit.
 GLYPHS = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,!?:-+/",
@@ -8,6 +8,8 @@ GLYPHS = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,!?:-+/",
 
 
 class Canvas(RasterCanvas):
+    quality = 4
+
     def text(self, x, y, message, color, scale=1):
         """ASCII pixel lettering. Newlines advance six scaled pixels."""
         if not isinstance(scale,int) or scale < 1:
@@ -62,14 +64,25 @@ class Canvas(RasterCanvas):
         cx,cy = center or ((self.width-1)/2,(self.height-1)/2)
         c,s = math.cos(math.radians(angle)),math.sin(math.radians(angle))
         src = self.pixels
-        dst = bytearray(len(src))
+        selected = self.selection is not None
+        dst = src.copy() if selected else bytearray(len(src))
+        if selected:
+            for j in range(self.height):
+                for i in range(self.width):
+                    if self._inside(i,j):
+                        offset = 4*(j*self.width+i)
+                        dst[offset:offset+4] = bytes(4)
         for y in range(self.height):
             for x in range(self.width):
                 u,v = x-dx-cx,y-dy-cy
                 i,j = round(cx+(c*u+s*v)/sx), round(cy+(-s*u+c*v)/sy)
                 if 0 <= i < self.width and 0 <= j < self.height:
                     a,b = 4*(y*self.width+x),4*(j*self.width+i)
-                    dst[a:a+4] = src[b:b+4]
+                    if not selected:
+                        dst[a:a+4] = src[b:b+4]
+                    elif self._inside(i,j):
+                        from raster_core import over
+                        dst[a:a+4] = over(dst[a:a+4],src[b:b+4])
         self.layers[self.active]["pixels"] = dst
 
     def crop(self, box):
@@ -116,15 +129,29 @@ class Canvas(RasterCanvas):
 
     def import_image(self, path, x=0, y=0):
         """Optional Pillow integration for local image files, pasted on active layer."""
+        from pathlib import Path
+        from image_tools import decode_png
+        if Path(path).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n":
+            self.paste(decode_png(path),x,y)
+            return
         from PIL import Image
         with Image.open(path) as image:
             image = image.convert("RGBA")
             self.paste((*image.size,image.tobytes()),x,y)
 
-    def resize(self, width, height):
+    def resize(self, width, height, method="nearest"):
         """Scale every layer using nearest-neighbor resampling."""
         if width < 1 or height < 1:
             raise ValueError("Canvas dimensions must be positive")
+        if method not in ("nearest","bilinear") or width*height*len(self.layers)*4>256*1024**2 or width*height>16777216:
+            raise ValueError("Invalid resize method or dimensions")
+        if method == "bilinear":
+            from image_tools import bilinear
+            for layer in self.layers:
+                layer["pixels"] = bilinear(layer["pixels"],self.width,self.height,width,height)
+            self.width,self.height = width,height
+            self.select()
+            return
         xs = [4*(x*self.width//width) for x in range(width)]
         for layer in self.layers:
             src = layer["pixels"]
@@ -139,12 +166,13 @@ class Canvas(RasterCanvas):
 
     def merge_down(self):
         """Bake the two lowest layers together with their visibility and blending."""
-        if self.active != 1:
+        if self.active < 1:
             raise ValueError("Select layer 1 to merge onto the background")
-        upper = self.layers.pop(1)
-        lower = self.layers[0]
+        upper = self.layers.pop(self.active)
+        self.active -= 1
+        lower = self.layers[self.active]
         result = bytearray(len(lower["pixels"]))
-        from gpt_paint import over
+        from raster_core import over
         for i in range(0,len(result),4):
             pixel = bytes(4)
             for layer in (lower, upper):
@@ -152,7 +180,6 @@ class Canvas(RasterCanvas):
                     pixel = over(pixel,layer["pixels"][i:i+4],layer["opacity"],layer["mode"])
             result[i:i+4] = pixel
         lower.update(pixels=result,opacity=1,mode="normal",visible=True)
-        self.active = 0
 
     def clear(self):
         """Clear active pixels within the current selection."""
@@ -172,8 +199,9 @@ class Canvas(RasterCanvas):
                     value = 255-mask[i] if invert else mask[i]
                     self.pixels[i] = round(self.pixels[i]*value/255)
 
-    def path(self, commands, color=None, outline=None, width=1, samples=4):
+    def path(self, commands, color=None, outline=None, width=1, samples=None):
         """Fill and/or outline closed contours made of M, L, C and Z commands."""
+        samples = self.quality if samples is None else samples
         from raster_paths import contours, paint
         rings = contours(commands)
         if color is not None:
@@ -183,20 +211,20 @@ class Canvas(RasterCanvas):
                 points = [(x-.5,y-.5) for x,y in ring]
                 self.stroke(points+points[:1],outline,width)
 
-    def polygon(self, points, color, outline=None, width=1, samples=1):
+    def polygon(self, points, color, outline=None, width=1, samples=None):
         points = list(points)
-        if outline is None and samples == 1:
+        if outline is None and (self.quality if samples is None else samples) == 1:
             return super().polygon(points,color)
         if len(points)<3:
             raise ValueError("Polygon requires three vertices")
         self.path([("M",*points[0])]+[("L",*p) for p in points[1:]],color,outline,width,samples)
 
-    def rectangle(self, box, color, outline=None, width=1, samples=1):
+    def rectangle(self, box, color, outline=None, width=1, samples=None):
         l,t,r,b = box
         self.polygon([(l,t),(r,t),(r,b),(l,b)],color,outline,width,samples)
 
-    def ellipse(self, box, color, outline=None, width=1, samples=1):
-        if outline is None and samples == 1:
+    def ellipse(self, box, color, outline=None, width=1, samples=None):
+        if outline is None and (self.quality if samples is None else samples) == 1:
             return super().ellipse(box,color)
         l,t,r,b = box
         if r<=l or b<=t:
