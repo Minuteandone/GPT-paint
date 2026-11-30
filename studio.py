@@ -120,3 +120,54 @@ class Canvas(RasterCanvas):
         with Image.open(path) as image:
             image = image.convert("RGBA")
             self.paste((*image.size,image.tobytes()),x,y)
+
+    def resize(self, width, height):
+        """Scale every layer using nearest-neighbor resampling."""
+        if width < 1 or height < 1:
+            raise ValueError("Canvas dimensions must be positive")
+        xs = [4*(x*self.width//width) for x in range(width)]
+        for layer in self.layers:
+            src = layer["pixels"]
+            dst = bytearray()
+            for y in range(height):
+                row = 4*self.width*(y*self.height//height)
+                for x in xs:
+                    dst.extend(src[row+x:row+x+4])
+            layer["pixels"] = dst
+        self.width,self.height = width,height
+        self.select()
+
+    def merge_down(self):
+        """Bake the two lowest layers together with their visibility and blending."""
+        if self.active != 1:
+            raise ValueError("Select layer 1 to merge onto the background")
+        upper = self.layers.pop(1)
+        lower = self.layers[0]
+        result = bytearray(len(lower["pixels"]))
+        from gpt_paint import over
+        for i in range(0,len(result),4):
+            pixel = bytes(4)
+            for layer in (lower, upper):
+                if layer["visible"]:
+                    pixel = over(pixel,layer["pixels"][i:i+4],layer["opacity"],layer["mode"])
+            result[i:i+4] = pixel
+        lower.update(pixels=result,opacity=1,mode="normal",visible=True)
+        self.active = 0
+
+    def clear(self):
+        """Clear active pixels within the current selection."""
+        for y in range(self.height):
+            for x in range(self.width):
+                if self._inside(x,y):
+                    offset = 4*(y*self.width+x)
+                    self.pixels[offset:offset+4] = bytes(4)
+
+    def mask_from(self, index, invert=False):
+        """Apply another layer's alpha as a destructive selection-clipped mask."""
+        mask = self.layers[index]["pixels"]
+        for y in range(self.height):
+            for x in range(self.width):
+                if self._inside(x,y):
+                    i = 4*(y*self.width+x)+3
+                    value = 255-mask[i] if invert else mask[i]
+                    self.pixels[i] = round(self.pixels[i]*value/255)
