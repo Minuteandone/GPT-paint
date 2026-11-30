@@ -5,48 +5,16 @@ import inspect
 from pathlib import Path
 from studio import Canvas
 
-OPERATIONS = set("""
-add_layer configure duplicate reorder delete_layer pixel stroke curve path polygon
-rectangle ellipse fill gradient text transform crop adjust select checkpoint
-undo redo import_image resize merge_down clear mask_from region_preview
-""".split())
+from commands import OPERATIONS, REPORTS, dispatch
 
 
 def run(recipe):
     if "open" in recipe:
         canvas = Canvas.load(recipe["open"])
     else:
-        canvas = Canvas(*recipe["size"], background=recipe.get("background","#0000"))
-    clipboard = None
-    for number, command in enumerate(recipe.get("commands", []), 1):
-        args = command.copy()
-        op = args.pop("op")
-        try:
-            if op == "activate":
-                index = args["index"]
-                if not 0 <= index < len(canvas.layers):
-                    raise IndexError(index)
-                canvas.active = index
-            elif op == "copy":
-                clipboard = canvas.copy_region(args["box"])
-            elif op == "paste":
-                if clipboard is None:
-                    raise ValueError("Copy a region first")
-                canvas.paste(clipboard, **args)
-            elif op == "sample":
-                print(json.dumps({"command":number,"rgba":list(canvas.sample(**args))}))
-            elif op in ("layer_info","difference"):
-                print(json.dumps(getattr(canvas,op)(**args)))
-            elif op == "inspect":
-                print(json.dumps({"size":[canvas.width,canvas.height],"active":canvas.active,
-                    "selection":canvas.selection,"layers":[{k:v for k,v in item.items() if k!="pixels"}
-                    for item in canvas.layers]}))
-            elif op in OPERATIONS:
-                getattr(canvas,op)(**args)
-            else:
-                raise ValueError(f"Unknown operation {op!r}")
-        except (ValueError, TypeError, KeyError, IndexError, OSError) as exc:
-            raise ValueError(f"Command {number} ({op}): {exc}") from exc
+        canvas = Canvas(*recipe["size"],background=recipe.get("background","#0000"),quality=recipe.get("quality",4))
+    for result in dispatch(canvas,recipe.get("commands",[])):
+        print(json.dumps(result))
     if "save" in recipe:
         canvas.save(recipe["save"])
     if "preview" in recipe:
@@ -61,7 +29,7 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
     if args.operations:
-        for name in sorted(OPERATIONS | {"sample","layer_info","difference"}):
+        for name in sorted(OPERATIONS | REPORTS):
             signature = inspect.signature(getattr(Canvas,name))
             print(name, signature.replace(parameters=list(signature.parameters.values())[1:]))
         print("activate(index)\ncopy(box)\npaste(x,y)\ninspect()")

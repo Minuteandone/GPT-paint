@@ -19,6 +19,7 @@ class Project:
         self.quality = quality
         self.palette = {}
         self.brushes = {}
+        self.fonts = {}
         self.frames = []
         self.loop = 0
         self._tiles = {}
@@ -35,7 +36,7 @@ class Project:
                     z.writestr(f"{i}.mask",layer["mask"])
             meta = dict(version=2,width=self.width,height=self.height,active=self.active,
                         selection=self.selection,layers=layers,quality=self.quality,
-                        palette=self.palette,brushes=self.brushes,frames=self.frames,loop=self.loop)
+                        palette=self.palette,brushes=self.brushes,fonts=self.fonts,frames=self.frames,loop=self.loop)
             z.writestr("project.json",json.dumps(meta))
             if history:
                 for key,stack in (("undo",self._undo),("redo",self._redo)):
@@ -95,7 +96,7 @@ class Project:
                         raise ValueError("Invalid raster length")
                     layer[key] = bytearray(z.read(name))
             c.layers,c.active,c.selection = layers,m["active"],m["selection"]
-            for field in ("palette","brushes","frames","loop"):
+            for field in ("palette","brushes","fonts","frames","loop"):
                 if field in m:
                     setattr(c,field,m[field])
             for key,stack in (("undo",c._undo),("redo",c._redo)):
@@ -128,13 +129,32 @@ class Project:
                 hits += 1
         return bool(hits%2)
 
+    def clip_to(self,index=None):
+        """Use the current alpha of another raster layer as a live clipping mask."""
+        import uuid
+        layer = self.layers[self.active]
+        if index is None:
+            layer.pop("clip",None)
+            return
+        other = self.layers[index]
+        if other is layer:
+            raise ValueError("A layer cannot clip itself")
+        layer["clip"] = other.setdefault("id",uuid.uuid4().hex)
+
+    def _alpha(self,layer,i):
+        alpha = layer["opacity"]
+        if "mask" in layer:
+            alpha *= layer["mask"][i]/255
+        if "clip" in layer:
+            source = next((l for l in self.layers if l.get("id")==layer["clip"]),None)
+            alpha *= source["pixels"][4*i+3]/255 if source is not None else 0
+        return alpha
+
     def _compose(self,k):
         dst = bytes(4)
         for layer in self.layers:
             if layer["visible"]:
-                opacity = layer["opacity"]
-                if "mask" in layer:
-                    opacity *= layer["mask"][k//4]/255
+                opacity = self._alpha(layer,k//4)
                 dst = over(dst,layer["pixels"][k:k+4],opacity,layer["mode"])
         return dst
 
@@ -152,6 +172,10 @@ class Project:
             digest = hashlib.blake2b(digest_size=16)
             for layer in self.layers:
                 if layer["visible"]:
+                    if "clip" in layer:
+                        src = next((l for l in self.layers if l.get("id")==layer["clip"]),None)
+                        if src is not None:
+                            digest.update(src["pixels"][4*a+3:4*b:4])
                     digest.update(str((layer["mode"],layer["opacity"],"mask" in layer)).encode())
                     digest.update(memoryview(layer["pixels"])[4*a:4*b])
                     if "mask" in layer:

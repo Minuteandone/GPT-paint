@@ -7,10 +7,11 @@ from scene import Scene
 from animation import Animation
 from painting import Painting
 from geometry import Geometry
+from commands import AgentTools
 from raster_core import rgba,over
 
 
-class Canvas(Geometry,Painting,Animation,Scene,Project,Drawing):
+class Canvas(AgentTools,Geometry,Painting,Animation,Scene,Project,Drawing):
     def ellipse(self,box,color,outline=None,width=1,samples=None,name=None):
         if name is not None:
             return self.add_object(name,[dict(op="ellipse",box=box,color=color,outline=outline,
@@ -73,11 +74,12 @@ class Canvas(Geometry,Painting,Animation,Scene,Project,Drawing):
             value = bytes(4)
             for l in (lower,upper):
                 if l["visible"]:
-                    alpha = l["opacity"]*(l["mask"][i//4]/255 if "mask" in l else 1)
+                    alpha = self._alpha(l,i//4)
                     value = over(value,l["pixels"][i:i+4],alpha,l["mode"])
             pixels[i:i+4] = value
         lower.update(pixels=pixels,opacity=1,visible=True,mode="normal")
         lower.pop("mask",None)
+        lower.pop("clip",None)
         lower.pop("keys",None)
         self.layers.pop(idx)
         self.active -= 1
@@ -88,6 +90,7 @@ class Canvas(Geometry,Painting,Animation,Scene,Project,Drawing):
             return self.duplicate_object(layer["node"]["name"],layer["node"]["name"]+" copy")
         self.layers.insert(self.active+1,copy.deepcopy(layer))
         self.active += 1
+        self.layers[self.active].pop("id",None)
         self.layers[self.active]["name"] += " copy"
 
     def delete_layer(self):
