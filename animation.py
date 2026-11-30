@@ -2,6 +2,7 @@
 import base64
 import copy
 import io
+import zipfile
 import math
 import struct
 import zlib
@@ -53,13 +54,37 @@ def gif_blocks(indices):
 
 
 class Animation:
+    def _editable_frame(self):
+        doc = type(self)(self.width,self.height,quality=self.quality)
+        doc.layers = self.layers
+        doc.active,doc.selection = self.active,self.selection
+        doc.fonts,doc.brushes,doc.palette = self.fonts,self.brushes,self.palette
+        stream = io.BytesIO()
+        doc._archive(stream,False)
+        return base64.b64encode(stream.getvalue()).decode()
+
+    def open_frame(self,frame):
+        spec = self.frames[frame]
+        if "project" in spec:
+            return type(self).load(io.BytesIO(base64.b64decode(spec["project"])))
+        if "image" in spec:
+            return self._flat(self.frame_image(frame))
+        return self._pose(frame)
+
+    def edit_frame(self,frame,commands):
+        doc = self.open_frame(frame)
+        results = doc.batch(commands)
+        if (doc.width,doc.height)!=(self.width,self.height):
+            raise ValueError("Edited frame must retain timeline dimensions")
+        self.frames[frame] = {"duration":self.frames[frame]["duration"],"project":doc._editable_frame()}
+        return results
+
     def add_frame(self,duration=100,capture=False):
         if not isinstance(duration,int) or not 1<=duration<=65535 or len(self.frames)>=4096:
             raise ValueError("Expected 1–65535 milliseconds and at most 4096 frames")
         frame = {"duration":duration}
         if capture:
-            frame["image"] = base64.b64encode(zlib.compress(self.render())).decode()
-            frame["size"] = [self.width,self.height]
+            frame["project"] = self._editable_frame()
         self.frames.append(frame)
         return len(self.frames)-1
 
@@ -77,6 +102,8 @@ class Animation:
 
     def frame_image(self,frame):
         spec = self.frames[frame]
+        if "project" in spec:
+            return self.open_frame(frame).render()
         if "image" in spec:
             if spec["size"]!=[self.width,self.height]:
                 raise ValueError("Captured frame dimensions differ from canvas")
@@ -84,6 +111,9 @@ class Animation:
             if len(raw)!=self.width*self.height*4:
                 raise ValueError("Invalid frame pixels")
             return raw
+        return self._pose(frame).render()
+
+    def _pose(self,frame):
         # Evaluate a disposable pose. Rendering a preview never edits the project.
         doc = type(self)(self.width,self.height,quality=self.quality)
         doc.layers = copy.deepcopy(self.layers)
@@ -101,7 +131,7 @@ class Animation:
                     doc.active = idx
                     doc.transform(dx,dy,**values)
         doc.refresh_objects()
-        return doc.render()
+        return doc
 
     def _flat(self,data):
         out = type(self)(self.width,self.height)
@@ -109,14 +139,18 @@ class Animation:
         return out
 
     def onion_skin(self,frame,path,opacity=.3):
-        out = type(self)(self.width,self.height)
-        for f in (frame-1,frame+1):
+        if not 0<=opacity<=1:
+            raise ValueError("Opacity must be between zero and one")
+        current = self.frame_image(frame)
+        out = self._flat(current)
+        for f,tint in ((frame-1,(255,94,119)),(frame+1,(77,202,255))):
             if 0<=f<len(self.frames):
-                out.add_layer("Neighbor")
-                out.pixels[:] = self.frame_image(f)
+                neighbor = self.frame_image(f)
+                out.add_layer("Previous" if f<frame else "Next")
+                for i in range(0,len(current),4):
+                    if neighbor[i:i+4]!=current[i:i+4]:
+                        out.pixels[i:i+4] = bytes((*tint,max(neighbor[i+3],current[i+3])))
                 out.configure(opacity=opacity)
-        out.add_layer("Current")
-        out.pixels[:] = self.frame_image(frame)
         out.export(path)
 
     def contact_sheet(self,path,columns=4,layers=False):

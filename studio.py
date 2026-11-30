@@ -127,6 +127,14 @@ class Canvas(AgentTools,Geometry,Painting,Animation,Scene,Project,Drawing):
             if node is not None and node["parent"] is None:
                 node["basis"] = compose(basis,node.get("basis",IDENTITY))
         for f in self.frames:
+            if "project" in f:
+                import io
+                doc = type(self).load(io.BytesIO(base64.b64decode(f["project"])))
+                if box is not None:
+                    doc.crop(box)
+                else:
+                    doc.resize(self.width,self.height,method)
+                f["project"] = doc._editable_frame()
             if "image" in f:
                 src = zlib.decompressobj().decompress(base64.b64decode(f["image"]),4*old_size[0]*old_size[1]+1)
                 if len(src)!=4*old_size[0]*old_size[1]:
@@ -177,3 +185,17 @@ class Canvas(AgentTools,Geometry,Painting,Animation,Scene,Project,Drawing):
                         weight = strength*(1-math.hypot(*off)/(radius+1))
                         self.pixel(i,j,ink,coverage=weight)
                         carried[off] = bytes(round(.75*m+.25*n) for m,n in zip(ink,local))
+
+    def save_texture(self,box,path):
+        w,h,data = self.copy_region(box)
+        tile = type(self)(w,h)
+        tile.pixels[:] = data
+        tile.export(path)
+
+    def load_texture(self,path):
+        from image_tools import decode_png
+        w,h,data = decode_png(path)
+        for y in range(self.height):
+            for x in range(self.width):
+                i = 4*((y%h)*w+x%w)
+                self.pixel(x,y,data[i:i+4])
