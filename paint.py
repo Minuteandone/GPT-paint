@@ -7,7 +7,7 @@ from studio import Canvas
 OPERATIONS = set("""
 add_layer configure duplicate reorder delete_layer pixel stroke curve polygon
 rectangle ellipse fill gradient text transform crop adjust select checkpoint
-undo redo import_image
+undo redo import_image resize merge_down clear mask_from
 """.split())
 
 
