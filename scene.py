@@ -1,0 +1,221 @@
+"""Editable named raster parts with hierarchical affine transforms."""
+import base64
+import copy
+import json
+import math
+import zlib
+from pathlib import Path
+from drawing import Canvas as Drawing
+from raster_core import rgba
+
+IDENTITY = (1,0,0,1,0,0)
+
+
+def compose(m,n):
+    a,b,c,d,x,y = m
+    e,f,g,h,u,v = n
+    return a*e+c*f,b*e+d*f,a*g+c*h,b*g+d*h,a*u+c*v+x,b*u+d*v+y
+
+
+def point(m,p):
+    a,b,c,d,x,y = m
+    return a*p[0]+c*p[1]+x,b*p[0]+d*p[1]+y
+
+
+def inverse(m):
+    a,b,c,d,x,y = m
+    det = a*d-b*c
+    if abs(det)<1e-12:
+        raise ValueError("Singular transform")
+    return d/det,-b/det,-c/det,a/det,(c*y-d*x)/det,(b*x-a*y)/det
+
+
+def pose(x=0,y=0,angle=0,sx=1,sy=1,pivot=(0,0)):
+    a = math.radians(angle)
+    c,s = math.cos(a),math.sin(a)
+    px,py = pivot
+    return (c*sx,s*sx,-s*sy,c*sy,x+px-c*sx*px+s*sy*py,y+py-s*sx*px-c*sy*py)
+
+
+class Object:
+    def __init__(self,canvas,name):
+        self.canvas,self.name = canvas,name
+
+    def move(self,dx=0,dy=0):
+        n = self.canvas._node(self.name)
+        return self.canvas.edit_object(self.name,x=n["x"]+dx,y=n["y"]+dy)
+
+    def rotate(self,angle):
+        return self.canvas.edit_object(self.name,angle=self.canvas._node(self.name)["angle"]+angle)
+
+    def recolor(self,color):
+        return self.canvas.edit_object(self.name,tint="#"+rgba(color).hex())
+
+    def replace(self,commands):
+        return self.canvas.edit_object(self.name,commands=commands)
+
+    def duplicate(self,name):
+        return self.canvas.duplicate_object(self.name,name)
+
+    def rasterize(self):
+        self.canvas.rasterize(self.name)
+
+
+class Scene:
+    def _layer(self,name):
+        for layer in self.layers:
+            if layer.get("node",{}).get("name")==name:
+                return layer
+        raise ValueError(f"Unknown object {name!r}")
+
+    def _node(self,name):
+        return self._layer(name)["node"]
+
+    def object(self,name):
+        self._node(name)
+        return Object(self,name)
+
+    def add_object(self,name,commands=(),parent=None,pivot=(0,0),anchors=None,tags=()):
+        if not name or any(l.get("node",{}).get("name")==name for l in self.layers):
+            raise ValueError("Object needs a unique name")
+        if parent is not None:
+            self._node(parent)
+        previous = self.active
+        self.add_layer(name)
+        self.layers[-1]["node"] = dict(name=name,parent=parent,commands=list(commands),
+            pivot=list(pivot),anchors=dict(anchors or {}),tags=list(tags),x=0,y=0,sx=1,sy=1,
+            angle=0,opacity=1,visible=True,tint=None,attachment=None,keys={})
+        try:
+            self.refresh_objects()
+        except Exception:
+            self.layers.pop()
+            self.active = previous
+            raise
+        return Object(self,name)
+
+    def _world(self,name,trail=()):
+        if name in trail:
+            raise ValueError("Object parenting cycle")
+        n = self._node(name)
+        matrix = pose(**{k:n[k] for k in ("x","y","angle","sx","sy","pivot")})
+        opacity,visible = n["opacity"],n["visible"]
+        if n["parent"] is not None:
+            parent,alpha,shown = self._world(n["parent"],trail+(name,))
+            if n["attachment"]:
+                xy = self._node(n["parent"])["anchors"][n["attachment"]]
+                parent = compose(parent,(1,0,0,1,*xy))
+            matrix = compose(parent,matrix)
+            opacity *= alpha
+            visible = visible and shown
+        return matrix,opacity,visible
+
+    def anchor(self,name,anchor):
+        return point(self._world(name)[0],self._node(name)["anchors"][anchor])
+
+    def edit_object(self,name,**changes):
+        node = self._node(name)
+        if set(changes)-set(node) or {"name","keys"} & set(changes):
+            raise ValueError("Unknown or immutable object property")
+        if not 0<=changes.get("opacity",1)<=1 or any(changes.get(k,1)==0 for k in ("sx","sy")):
+            raise ValueError("Invalid object opacity or scale")
+        old = node.copy()
+        node.update(copy.deepcopy(changes))
+        try:
+            self.refresh_objects()
+        except Exception:
+            node.clear()
+            node.update(old)
+            self.refresh_objects()
+            raise
+        return Object(self,name)
+
+    def refresh_objects(self):
+        for layer in self.layers:
+            n = layer.get("node")
+            if not n:
+                continue
+            matrix,opacity,visible = self._world(n["name"])
+            local = Drawing(self.width,self.height)
+            local.quality = self.quality
+            for cmd in n["commands"]:
+                args = dict(cmd)
+                op = args.pop("op")
+                if op not in ("ellipse","rectangle","polygon","path","stroke","curve","text","pixel","gradient","fill"):
+                    raise ValueError(f"Unsupported object command {op}")
+                getattr(local,op)(**args)
+            src = local.pixels
+            if n["tint"]:
+                color = rgba(n["tint"])
+                for i in range(0,len(src),4):
+                    if src[i+3]:
+                        src[i:i+4] = color[:3]+bytes([round(src[i+3]*color[3]/255)])
+            if matrix != IDENTITY:
+                inv = inverse(matrix)
+                dst = bytearray(len(src))
+                for y in range(self.height):
+                    for x in range(self.width):
+                        u,v = map(math.floor,point(inv,(x+.5,y+.5)))
+                        if 0<=u<self.width and 0<=v<self.height:
+                            i,j = 4*(y*self.width+x),4*(v*self.width+u)
+                            dst[i:i+4] = src[j:j+4]
+                src = dst
+            layer.update(pixels=src,opacity=opacity,visible=visible)
+
+    def duplicate_object(self,source,name):
+        nodes = [copy.deepcopy(l["node"]) for l in self.layers if "node" in l]
+        def clone(old,new,parent):
+            n = copy.deepcopy(next(n for n in nodes if n["name"]==old))
+            self.add_object(new,parent=parent)
+            n.update(name=new,parent=parent)
+            self.layers[-1]["node"] = n
+            for child in nodes:
+                if child["parent"]==old:
+                    clone(child["name"],new+"/"+child["name"],new)
+        clone(source,name,self._node(source)["parent"])
+        self.refresh_objects()
+        return self.object(name)
+
+    def rasterize(self,name):
+        # A rig parent must retain its transform until its children are baked.
+        for layer in list(self.layers):
+            if layer.get("node",{}).get("parent")==name:
+                self.rasterize(layer["node"]["name"])
+        self._layer(name).pop("node")
+
+    def align_objects(self,names,axis="x",distribute=False):
+        if axis not in ("x","y") or not names:
+            raise ValueError("Expected names and an x or y axis")
+        k = int(axis=="y")
+        centers = []
+        for name in names:
+            layer = self._layer(name)
+            center = self.layer_info(self.layers.index(layer),colors=0)["centroid"]
+            if center is None:
+                raise ValueError("Cannot align an empty object")
+            centers.append(center[k])
+        for i,name in enumerate(names):
+            target = ((min(centers)+(max(centers)-min(centers))*i/max(1,len(names)-1))
+                      if distribute else sum(centers)/len(names))
+            delta = target-centers[i]
+            node = self._node(name)
+            matrix = self._world(node["parent"])[0] if node["parent"] else IDENTITY
+            a,b,c,d,_,_ = inverse(matrix)
+            self.object(name).move((c if k else a)*delta,(d if k else b)*delta)
+
+    def save_asset(self,name,path):
+        nodes = [l["node"] for l in self.layers if "node" in l]
+        def subtree(root):
+            return [self._node(root)]+[n for child in nodes if child["parent"]==root for n in subtree(child["name"])]
+        data = copy.deepcopy(subtree(name))
+        data[0].update(parent=None,attachment=None)
+        Path(path).write_text(json.dumps(data),encoding="utf-8")
+
+    def load_asset(self,path,prefix=""):
+        nodes = json.loads(Path(path).read_text(encoding="utf-8"))
+        for n in nodes:
+            n["name"] = prefix+n["name"]
+            if n["parent"] is not None:
+                n["parent"] = prefix+n["parent"]
+            self.add_object(n["name"],parent=n["parent"])
+            self.layers[-1]["node"] = n
+        self.refresh_objects()
