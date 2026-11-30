@@ -1,13 +1,14 @@
 """Run an offline JSON drawing recipe with python paint.py recipe.json."""
 import argparse
 import json
+import inspect
 from pathlib import Path
 from studio import Canvas
 
 OPERATIONS = set("""
 add_layer configure duplicate reorder delete_layer pixel stroke curve path polygon
 rectangle ellipse fill gradient text transform crop adjust select checkpoint
-undo redo import_image resize merge_down clear mask_from
+undo redo import_image resize merge_down clear mask_from region_preview
 """.split())
 
 
@@ -34,6 +35,8 @@ def run(recipe):
                 canvas.paste(clipboard, **args)
             elif op == "sample":
                 print(json.dumps({"command":number,"rgba":list(canvas.sample(**args))}))
+            elif op in ("layer_info","difference"):
+                print(json.dumps(getattr(canvas,op)(**args)))
             elif op == "inspect":
                 print(json.dumps({"size":[canvas.width,canvas.height],"active":canvas.active,
                     "selection":canvas.selection,"layers":[{k:v for k,v in item.items() if k!="pixels"}
@@ -53,6 +56,17 @@ def run(recipe):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("recipe",type=Path)
+    parser.add_argument("recipe",type=Path,nargs="?")
+    parser.add_argument("--operations",action="store_true",help="list JSON command signatures")
+
     args = parser.parse_args()
-    run(json.loads(args.recipe.read_text(encoding="utf-8")))
+    if args.operations:
+        for name in sorted(OPERATIONS | {"sample","layer_info","difference"}):
+            signature = inspect.signature(getattr(Canvas,name))
+            print(name, signature.replace(parameters=list(signature.parameters.values())[1:]))
+        print("activate(index)\ncopy(box)\npaste(x,y)\ninspect()")
+        print('Example: {"op":"ellipse","box":[4,4,20,16],"color":"#8c9","samples":4}')
+    elif args.recipe:
+        run(json.loads(args.recipe.read_text(encoding="utf-8")))
+    else:
+        parser.error("supply a recipe or --operations")
