@@ -199,31 +199,34 @@ class Canvas(RasterCanvas):
                     value = 255-mask[i] if invert else mask[i]
                     self.pixels[i] = round(self.pixels[i]*value/255)
 
-    def path(self, commands, color=None, outline=None, width=1, samples=None):
+    def path(self, commands, color=None, outline=None, width=1, samples=None, alignment="center", join="round"):
         """Fill and/or outline closed contours made of M, L, C and Z commands."""
         samples = self.quality if samples is None else samples
         from raster_paths import contours, paint
         rings = contours(commands)
         if color is not None:
             paint(self,rings,rgba(color),samples)
-        if outline is not None:
+        if outline is not None and (alignment!="center" or join!="round"):
+            from raster_paths import outline_mask
+            outline_mask(self,rings,outline,width,samples,alignment,join)
+        elif outline is not None:
             for ring in rings:
                 points = [(x-.5,y-.5) for x,y in ring]
                 self.stroke(points+points[:1],outline,width)
 
-    def polygon(self, points, color, outline=None, width=1, samples=None):
+    def polygon(self, points, color, outline=None, width=1, samples=None, alignment="center", join="round"):
         points = list(points)
         if outline is None and (self.quality if samples is None else samples) == 1:
             return super().polygon(points,color)
         if len(points)<3:
             raise ValueError("Polygon requires three vertices")
-        self.path([("M",*points[0])]+[("L",*p) for p in points[1:]],color,outline,width,samples)
+        self.path([("M",*points[0])]+[("L",*p) for p in points[1:]],color,outline,width,samples,alignment=alignment,join=join)
 
-    def rectangle(self, box, color, outline=None, width=1, samples=None):
+    def rectangle(self, box, color, outline=None, width=1, samples=None, alignment="center", join="round"):
         l,t,r,b = box
-        self.polygon([(l,t),(r,t),(r,b),(l,b)],color,outline,width,samples)
+        self.polygon([(l,t),(r,t),(r,b),(l,b)],color,outline,width,samples,alignment=alignment,join=join)
 
-    def ellipse(self, box, color, outline=None, width=1, samples=None):
+    def ellipse(self, box, color, outline=None, width=1, samples=None, alignment="center", join="round"):
         if outline is None and (self.quality if samples is None else samples) == 1:
             return super().ellipse(box,color)
         l,t,r,b = box
@@ -234,7 +237,7 @@ class Canvas(RasterCanvas):
         dx,dy = k*(r-l)/2,k*(b-t)/2
         self.path([("M",r,cy),("C",r,cy+dy,cx+dx,b,cx,b),
                    ("C",cx-dx,b,l,cy+dy,l,cy),("C",l,cy-dy,cx-dx,t,cx,t),
-                   ("C",cx+dx,t,r,cy-dy,r,cy)],color,outline,width,samples)
+                   ("C",cx+dx,t,r,cy-dy,r,cy)],color,outline,width,samples,alignment=alignment,join=join)
 
     def layer_info(self, index=None, colors=5):
         """Measure raw layer pixels. Bounds are exclusive; centroid uses pixel centers."""

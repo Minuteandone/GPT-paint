@@ -12,22 +12,28 @@ from raster_core import rgba,over
 
 
 class Canvas(AgentTools,Geometry,Painting,Animation,Scene,Project,Drawing):
-    def ellipse(self,box,color,outline=None,width=1,samples=None,name=None):
+    def ellipse(self,box,color,outline=None,width=1,samples=None,name=None,alignment="center",join="round"):
+        color = self.palette.get(color,color) if isinstance(color,str) else color
+        outline = self.palette.get(outline,outline) if isinstance(outline,str) else outline
         if name is not None:
             return self.add_object(name,[dict(op="ellipse",box=box,color=color,outline=outline,
-                       width=width,samples=samples)],pivot=((box[0]+box[2])/2,(box[1]+box[3])/2))
-        return super().ellipse(box,color,outline,width,samples)
+                       width=width,samples=samples,alignment=alignment,join=join)],pivot=((box[0]+box[2])/2,(box[1]+box[3])/2))
+        return super().ellipse(box,color,outline,width,samples,alignment=alignment,join=join)
 
-    def rectangle(self,box,color,outline=None,width=1,samples=None,name=None):
+    def rectangle(self,box,color,outline=None,width=1,samples=None,name=None,alignment="center",join="round"):
+        color = self.palette.get(color,color) if isinstance(color,str) else color
+        outline = self.palette.get(outline,outline) if isinstance(outline,str) else outline
         if name is not None:
             return self.add_object(name,[dict(op="rectangle",box=box,color=color,outline=outline,
-                       width=width,samples=samples)],pivot=((box[0]+box[2])/2,(box[1]+box[3])/2))
-        return super().rectangle(box,color,outline,width,samples)
+                       width=width,samples=samples,alignment=alignment,join=join)],pivot=((box[0]+box[2])/2,(box[1]+box[3])/2))
+        return super().rectangle(box,color,outline,width,samples,alignment=alignment,join=join)
 
-    def path(self,commands,color=None,outline=None,width=1,samples=None,name=None):
+    def path(self,commands,color=None,outline=None,width=1,samples=None,name=None,alignment="center",join="round"):
+        color = self.palette.get(color,color) if isinstance(color,str) else color
+        outline = self.palette.get(outline,outline) if isinstance(outline,str) else outline
         if name is not None:
-            return self.add_object(name,[dict(op="path",commands=commands,color=color,outline=outline,width=width,samples=samples)])
-        return super().path(commands,color,outline,width,samples)
+            return self.add_object(name,[dict(op="path",commands=commands,color=color,outline=outline,width=width,samples=samples,alignment=alignment,join=join)])
+        return super().path(commands,color,outline,width,samples,alignment=alignment,join=join)
 
     def complementary(self,color):
         r,g,b,a = rgba(self.palette.get(color,color) if isinstance(color,str) else color)

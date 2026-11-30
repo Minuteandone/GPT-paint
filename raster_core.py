@@ -205,15 +205,28 @@ class Canvas:
         if not self._inside(x,y):
             return
         original = self.sample(x,y)
-        stack, seen = [(x,y)], set()
+        visited = bytearray(self.width*self.height)
+        stack = [(x,y)]
+        def matches(u,v):
+            return self._inside(u,v) and not visited[v*self.width+u] and all(
+                abs(a-b)<=tolerance for a,b in zip(original,self.sample(u,v)))
         while stack:
-            x,y = stack.pop()
-            if (x,y) in seen or not self._inside(x,y):
+            u,v = stack.pop()
+            if not matches(u,v):
                 continue
-            seen.add((x,y))
-            if max(abs(a-b) for a,b in zip(original,self.sample(x,y))) <= tolerance:
-                self.pixel(x,y,color)
-                stack.extend(((x+1,y),(x-1,y),(x,y+1),(x,y-1)))
+            while matches(u-1,v):
+                u -= 1
+            above = below = False
+            while matches(u,v):
+                visited[v*self.width+u] = 1
+                self.pixel(u,v,color)
+                up,down = matches(u,v-1),matches(u,v+1)
+                if up and not above:
+                    stack.append((u,v-1))
+                if down and not below:
+                    stack.append((u,v+1))
+                above,below = up,down
+                u += 1
 
     def gradient(self, start, end, colors, radial=False):
         a,b = map(rgba, colors)

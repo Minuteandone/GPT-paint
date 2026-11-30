@@ -191,7 +191,12 @@ class Project:
             return self._compose(4*(y*self.width+x))
         return super().sample(x,y,merged)
 
-    def render(self):
+    def render(self,backend="python"):
+        if backend=="numpy":
+            from accelerated import render_numpy
+            return render_numpy(self)
+        if backend!="python":
+            raise ValueError("Unknown renderer backend")
         start = time.perf_counter()
         result = bytearray(self.width*self.height*4)
         # Hash horizontal strips to catch direct edits through the public pixel buffer.
@@ -208,7 +213,7 @@ class Project:
                     digest.update(layer["pixels"][4*a:4*b])
                     if "mask" in layer:
                         digest.update(memoryview(layer["mask"])[a:b])
-            key = digest.digest()
+            key = (self.width,b-a,digest.digest())
             cached = self._tiles.get(y)
             if cached is None or cached[0]!=key:
                 cached = key,b"".join(self._compose(4*i) for i in range(a,b))

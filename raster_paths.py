@@ -59,3 +59,49 @@ def paint(canvas, rings, color, samples):
                         counts[x] = counts.get(x,0)+span
         for x,count in counts.items():
             canvas.pixel(x,y,color,coverage=count/(samples*samples))
+
+
+def outline_mask(canvas,rings,color,width,samples,alignment,join):
+    """Rasterize closed-outline geometry, with a coverage clip for inside/outside."""
+    from raster_core import Canvas
+    if alignment not in ("inside","outside","center") or join not in ("round","miter","bevel") or width<=0:
+        raise ValueError("Invalid outline alignment, join or width")
+    mask = Canvas(canvas.width,canvas.height)
+    radius = width/2 if alignment=="center" else width
+    for ring in rings:
+        pts = [p for i,p in enumerate(ring) if i==0 or p!=ring[i-1]]
+        if len(pts)>1 and pts[0]==pts[-1]:
+            pts.pop()
+        if len(pts)<2:
+            continue
+        if join=="round":
+            points = [(x-.5,y-.5) for x,y in pts]
+            mask.stroke(points+points[:1],"#fff",radius*2)
+            continue
+        normals = []
+        for (x,y),(u,v) in zip(pts,pts[1:]+pts[:1]):
+            length = math.hypot(u-x,v-y)
+            nx,ny = radius*(y-v)/length,radius*(u-x)/length
+            normals.append((nx,ny))
+            paint(mask,[[(x+nx,y+ny),(u+nx,v+ny),(u-nx,v-ny),(x-nx,y-ny)]],"#fff",samples)
+        for i,(x,y) in enumerate(pts):
+            for sign in (-1,1):
+                a,b = normals[i-1]
+                c,d = normals[i]
+                vertices = [(x,y),(x+sign*a,y+sign*b)]
+                denom = 1+(a*c+b*d)/(radius*radius)
+                if join=="miter" and denom>.125:
+                    vertices.append((x+sign*(a+c)/denom,y+sign*(b+d)/denom))
+                vertices.append((x+sign*c,y+sign*d))
+                paint(mask,[vertices],"#fff",samples)
+    interior = None
+    if alignment!="center":
+        interior = Canvas(canvas.width,canvas.height)
+        paint(interior,rings,"#fff",samples)
+    for i,a in enumerate(mask.pixels[3::4]):
+        if a:
+            coverage = a/255
+            if interior:
+                inside = interior.pixels[4*i+3]/255
+                coverage *= inside if alignment=="inside" else 1-inside
+            canvas.pixel(i%canvas.width,i//canvas.width,color,coverage=coverage)
