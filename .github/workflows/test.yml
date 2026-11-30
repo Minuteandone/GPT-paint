@@ -1,0 +1,19 @@
+name: Test offline raster editor
+on: [push, workflow_dispatch]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise standard-library-only editor
+        run: |
+          python3 -S -m unittest -v
+          python3 -S example.py
+          python3 -S gpt_paint.py pond.gpaint second.png
+          cmp pond.png second.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pond-example
+          path: |
+            pond.png
+            pond.gpaint
