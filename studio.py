@@ -171,3 +171,39 @@ class Canvas(RasterCanvas):
                     i = 4*(y*self.width+x)+3
                     value = 255-mask[i] if invert else mask[i]
                     self.pixels[i] = round(self.pixels[i]*value/255)
+
+    def path(self, commands, color=None, outline=None, width=1, samples=4):
+        """Fill and/or outline closed contours made of M, L, C and Z commands."""
+        from raster_paths import contours, paint
+        rings = contours(commands)
+        if color is not None:
+            paint(self,rings,rgba(color),samples)
+        if outline is not None:
+            for ring in rings:
+                points = [(x-.5,y-.5) for x,y in ring]
+                self.stroke(points+points[:1],outline,width)
+
+    def polygon(self, points, color, outline=None, width=1, samples=1):
+        points = list(points)
+        if outline is None and samples == 1:
+            return super().polygon(points,color)
+        if len(points)<3:
+            raise ValueError("Polygon requires three vertices")
+        self.path([("M",*points[0])]+[("L",*p) for p in points[1:]],color,outline,width,samples)
+
+    def rectangle(self, box, color, outline=None, width=1, samples=1):
+        l,t,r,b = box
+        self.polygon([(l,t),(r,t),(r,b),(l,b)],color,outline,width,samples)
+
+    def ellipse(self, box, color, outline=None, width=1, samples=1):
+        if outline is None and samples == 1:
+            return super().ellipse(box,color)
+        l,t,r,b = box
+        if r<=l or b<=t:
+            return
+        cx,cy = (l+r)/2,(t+b)/2
+        k = 4*(math.sqrt(2)-1)/3
+        dx,dy = k*(r-l)/2,k*(b-t)/2
+        self.path([("M",r,cy),("C",r,cy+dy,cx+dx,b,cx,b),
+                   ("C",cx-dx,b,l,cy+dy,l,cy),("C",l,cy-dy,cx-dx,t,cx,t),
+                   ("C",cx+dx,t,r,cy-dy,r,cy)],color,outline,width,samples)
