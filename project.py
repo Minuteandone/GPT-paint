@@ -225,13 +225,13 @@ class Project:
         return bytes(result)
 
     def name_color(self,name,color):
-        self.palette[name] = "#"+rgba(color).hex()
+        self.palette[name] = "#"+self.resolve_color(color).hex()
 
     def extract_palette(self,colors=8):
         return [c for c,n in self.layer_info(colors=colors)["dominant_colors"]]
 
     def replace_color(self,original,color,all_layers=False):
-        old,new = rgba(original),rgba(color)
+        old,new = self.resolve_color(original),self.resolve_color(color)
         for layer in (self.layers if all_layers else [self.layers[self.active]]):
             p = layer["pixels"]
             for i in range(0,len(p),4):

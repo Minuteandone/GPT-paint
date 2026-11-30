@@ -207,7 +207,7 @@ class Canvas(RasterCanvas):
         from raster_paths import contours, paint
         rings = contours(commands)
         if color is not None:
-            paint(self,rings,rgba(color),samples)
+            paint(self,rings,self.resolve_color(color),samples)
         if outline is not None and (alignment!="center" or join!="round"):
             from raster_paths import outline_mask
             outline_mask(self,rings,outline,width,samples,alignment,join)

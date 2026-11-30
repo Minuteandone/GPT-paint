@@ -73,11 +73,16 @@ class Canvas:
         self.add_layer("Background", background)
         self._undo, self._redo = [], []
 
+    def resolve_color(self,value):
+        if isinstance(value,str):
+            value = getattr(self,"palette",{}).get(value,value)
+        return rgba(value)
+
     def add_layer(self, name, color="#0000"):
         if (len(self.layers)+1)*self.width*self.height*4 > 256*1024**2:
             raise ValueError("Layer memory budget exceeded")
         self.layers.append(dict(name=name, opacity=1, visible=True, mode="normal",
-                                pixels=bytearray(rgba(color) * (self.width*self.height))))
+                                pixels=bytearray(self.resolve_color(color) * (self.width*self.height))))
         self.active = len(self.layers)-1
         return self.active
 
@@ -133,7 +138,7 @@ class Canvas:
     def pixel(self, x, y, color, erase=False, coverage=1):
         if not self._inside(x, y):
             return
-        c = rgba(color)
+        c = self.resolve_color(color)
         i = 4*(y*self.width+x)
         p = self.pixels
         if erase:
@@ -229,7 +234,7 @@ class Canvas:
                 u += 1
 
     def gradient(self, start, end, colors, radial=False):
-        a,b = map(rgba, colors)
+        a,b = map(self.resolve_color, colors)
         x,y = start
         dx,dy = end[0]-x,end[1]-y
         length = dx*dx+dy*dy

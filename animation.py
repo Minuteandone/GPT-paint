@@ -13,7 +13,7 @@ from scene import pose, point, inverse
 PROPERTIES = {"x","y","sx","sy","angle","opacity","visible"}
 
 
-def evaluate(track,frame):
+def evaluate(track,frame,property_name=None):
     keys = sorted((int(f),v) for f,v in track.items())
     if frame<=keys[0][0]:
         return keys[0][1][0]
@@ -24,6 +24,10 @@ def evaluate(track,frame):
                 t = 0
             elif easing=="smooth":
                 t = t*t*(3-2*t)
+            if property_name in ("sx","sy") and (left<0)!=(right<0):
+                # Interpolate size continuously and flip orientation at the midpoint.
+                magnitude = abs(left)*(1-t)+abs(right)*t
+                return math.copysign(magnitude,left if t<.5 else right)
             return left+(right-left)*t
     return keys[-1][1][0]
 
@@ -94,10 +98,11 @@ class Animation:
         if not values or set(values)-PROPERTIES:
             raise ValueError("Unknown keyframe property")
         layer = self.layers[target] if isinstance(target,int) else self._layer(target)
+        for prop,value in values.items():
+            if not isinstance(value,(float,int)) or not math.isfinite(value) or (prop in ("sx","sy") and value==0) or (prop=="opacity" and not 0<=value<=1):
+                raise ValueError("Invalid keyframe value")
         tracks = layer.get("node",layer).setdefault("keys",{})
         for prop,value in values.items():
-            if not math.isfinite(value) or (prop in ("sx","sy") and value==0) or (prop=="opacity" and not 0<=value<=1):
-                raise ValueError("Invalid keyframe value")
             tracks.setdefault(prop,{})[str(frame)] = [value,easing]
 
     def frame_image(self,frame):
@@ -119,7 +124,7 @@ class Animation:
         doc.layers = copy.deepcopy(self.layers)
         for idx,layer in enumerate(doc.layers):
             node = layer.get("node",layer)
-            values = {p:evaluate(track,frame) for p,track in node.get("keys",{}).items()}
+            values = {p:evaluate(track,frame,p) for p,track in node.get("keys",{}).items()}
             if "node" in layer:
                 node.update(values)
             else:

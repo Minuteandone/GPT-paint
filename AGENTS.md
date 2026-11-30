@@ -20,3 +20,5 @@ Run from the repository directory with Python 3.9+. Use `python paint.py --opera
 Use `add_object(name,commands,parent=...,anchors=...)` for parts that should follow each other. Put several shapes in a single object's command list when they move as one. Use raw paint layers for brushwork and filters. A named object's base pixels are regenerated from its source when its pose changes; its public drawing methods require rasterizing before direct painting.
 
 Use `set_quality(1)` for pixel art. New illustrations default to 4×4 coverage. For a soft halo, place the light on its own paint layer, call `effect("glow",radius=5,color="#ffb259",amount=1.5)`, and use `region_preview` to inspect it.
+
+Palette names work anywhere drawing commands accept a color, including brush ink, gradient stops, and effect tints. Object sources capture the resolved RGBA colors when edited. A rejected multi-property keyframe leaves all tracks unchanged. Across opposite-sign scale keys, linear and smooth tracks interpolate the absolute size and flip direction at the midpoint. Step easing holds the original pose until the destination key.

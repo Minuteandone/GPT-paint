@@ -70,7 +70,7 @@ class Painting:
         if stamp and (not stamp[0] or any(len(row)!=len(stamp[0]) or any(not 0<=v<=1 for v in row) for row in stamp)):
             raise ValueError("Stamp must be a rectangular array of coverage values")
         pts = [(p[0],p[1],p[2] if len(p)>2 else 1) for p in points]
-        ink = rgba(color)
+        ink = self.resolve_color(color)
         angle = math.radians(opts["rotation"])
         ca,sa = math.cos(angle),math.sin(angle)
 
@@ -117,7 +117,7 @@ class Painting:
     def texture(self,kind,colors,seed=0,scale=8):
         if kind not in ("clouds","wood","stone","grass") or scale<=0:
             raise ValueError("Unknown texture or invalid scale")
-        a,b = map(rgba,colors)
+        a,b = map(self.resolve_color,colors)
         rng = random.Random(seed)
         field = {}
         def value(i,j):
@@ -147,7 +147,7 @@ class Painting:
             raise ValueError("Unknown effect or invalid radius")
         if kind=="curves" and (curve is None or len(curve)!=256 or any(not 0<=v<=255 for v in curve)):
             raise ValueError("curves needs a 256-entry lookup table")
-        ink,rng = rgba(color),random.Random(seed)
+        ink,rng = self.resolve_color(color),random.Random(seed)
         blurred = smooth(src,w,h,radius,kind!="box") if kind in ("gaussian","box","sharpen","bloom","glow","shadow") else None
         out = src.copy()
         for y in range(h):

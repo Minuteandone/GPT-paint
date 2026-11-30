@@ -92,7 +92,7 @@ class Object:
         return self.canvas.edit_object(self.name,angle=self.canvas._node(self.name)["angle"]+angle)
 
     def recolor(self,color):
-        return self.canvas.edit_object(self.name,tint="#"+rgba(color).hex())
+        return self.canvas.edit_object(self.name,tint=color)
 
     def replace(self,commands):
         if commands and not isinstance(commands[0],dict):
@@ -122,11 +122,22 @@ class Scene:
         self._node(name)
         return Object(self,name)
 
+    def _object_commands(self,commands):
+        commands = copy.deepcopy(list(commands))
+        for command in commands:
+            for key in ("color","outline"):
+                if command.get(key) is not None:
+                    command[key] = "#"+self.resolve_color(command[key]).hex()
+            if "colors" in command:
+                command["colors"] = ["#"+self.resolve_color(v).hex() for v in command["colors"]]
+        return commands
+
     def add_object(self,name,commands=(),parent=None,pivot=(0,0),anchors=None,tags=()):
         if not name or any(l.get("node",{}).get("name")==name for l in self.layers):
             raise ValueError("Object needs a unique name")
         if parent is not None:
             self._node(parent)
+        commands = self._object_commands(commands)
         previous = self.active
         self.add_layer(name)
         self.layers[-1]["node"] = dict(name=name,parent=parent,commands=list(commands),
@@ -166,6 +177,10 @@ class Scene:
             raise ValueError("Unknown or immutable object property")
         if not 0<=changes.get("opacity",1)<=1 or any(changes.get(k,1)==0 for k in ("sx","sy")):
             raise ValueError("Invalid object opacity or scale")
+        if "commands" in changes:
+            changes["commands"] = self._object_commands(changes["commands"])
+        if changes.get("tint") is not None:
+            changes["tint"] = "#"+self.resolve_color(changes["tint"]).hex()
         old = node.copy()
         node.update(copy.deepcopy(changes))
         try:
