@@ -49,6 +49,19 @@ class PaintTests(unittest.TestCase):
         self.assertTrue(c.redo())
         self.assertEqual(c.width,3)
 
+    def test_recipe_reopens_project_for_revision(self):
+        from paint import run
+        with tempfile.TemporaryDirectory() as directory:
+            project = str(Path(directory)/"draft.gpaint")
+            preview = str(Path(directory)/"revision.png")
+            run({"size":[8,8], "commands":[{"op":"add_layer","name":"Ink"},
+                {"op":"rectangle","box":[1,1,4,4],"color":"#fed"}], "save":project})
+            doc = run({"open":project,"commands":[{"op":"copy","box":[1,1,3,3]},
+                {"op":"paste","x":5,"y":5},{"op":"resize","width":16,"height":16}],
+                "preview":preview})
+            self.assertEqual(doc.sample(10,10), bytes((255,238,221,255)))
+            self.assertTrue(Path(preview).is_file())
+
     def test_eraser_and_layer_controls(self):
         c = Canvas(5,5,"#fff")
         c.add_layer("Color","#f00")
