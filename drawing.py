@@ -131,7 +131,9 @@ class Canvas(RasterCanvas):
         """Optional Pillow integration for local image files, pasted on active layer."""
         from pathlib import Path
         from image_tools import decode_png
-        if Path(path).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n":
+        with Path(path).open("rb") as stream:
+            signature = stream.read(8)
+        if signature == b"\x89PNG\r\n\x1a\n":
             self.paste(decode_png(path),x,y)
             return
         from PIL import Image

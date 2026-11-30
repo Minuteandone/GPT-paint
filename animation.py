@@ -176,7 +176,9 @@ class Animation:
             palette = bytes(3)+bytes(v for r in range(6) for g in range(7) for b in range(6)
                                     for v in (round(r*255/5),round(g*255/6),round(b*255/5)))+bytes(9)
             out.write(b"GIF89a"+struct.pack("<HHBBB",w,h,247,0,0)+palette)
-            out.write(b"!\xff\x0bNETSCAPE2.0\x03\x01"+struct.pack("<H",self.loop)+b"\0")
+            if self.loop!=1:
+                repeats = max(0,self.loop-1)
+                out.write(b"!\xff\x0bNETSCAPE2.0\x03\x01"+struct.pack("<H",repeats)+b"\0")
             for i,f in enumerate(self.frames):
                 out.write(b"!\xf9\x04\x09"+struct.pack("<H",max(1,round(f["duration"]/10)))+bytes(2))
                 out.write(b","+struct.pack("<HHHHBB",0,0,w,h,0,8)+gif_blocks(gif_indices(self.frame_image(i))))

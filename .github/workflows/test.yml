@@ -11,9 +11,12 @@ jobs:
           python3 -S example.py
           python3 -S gpt_paint.py pond.gpaint second.png
           cmp pond.png second.png
+          python3 -S marsh_demo.py marsh
+          python3 -S benchmark.py --repeats 3
       - uses: actions/upload-artifact@v4
         with:
           name: pond-example
           path: |
             pond.png
             pond.gpaint
+            marsh/
