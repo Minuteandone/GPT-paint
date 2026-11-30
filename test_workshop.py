@@ -338,3 +338,14 @@ class Workshop(unittest.TestCase):
         with self.assertRaises(ValueError):
             c.duplicate_object("root","other")
         self.assertEqual(names,[l["name"] for l in c.layers])
+
+    def test_object_local_negative_coordinates_and_paint_guard(self):
+        c = Canvas(16,16)
+        c.add_object("tip",[dict(op="rectangle",box=(-3,-3,1,1),color="#fff")])
+        c.object("tip").move(7,7)
+        self.assertEqual(c.object_info("tip")["bounds"],[4,4,8,8])
+        with self.assertRaises(ValueError):
+            c.pixel(4,4,"#f00")
+        c.object("tip").rasterize()
+        c.pixel(4,4,"#f00")
+        self.assertEqual(c.sample(4,4),bytes.fromhex("ff0000ff"))

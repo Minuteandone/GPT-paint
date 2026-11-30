@@ -52,6 +52,11 @@ def dispatch(canvas,commands):
     return results
 
 
+RASTER_EDITS = set("""pixel stroke curve path polygon rectangle ellipse fill gradient text transform adjust
+    clear mask_from paste import_image brush pattern texture effect perspective deform_mesh bitmap_text
+    load_texture smudge""".split())
+
+
 class AgentTools:
     def set_quality(self,samples):
         if samples not in (1,2,4,8):
@@ -118,6 +123,14 @@ class AgentTools:
 
     def __getattribute__(self,name):
         value = super().__getattribute__(name)
+        if name in RASTER_EDITS and self.layers and "node" in self.layers[self.active]:
+            original = value
+            @wraps(original)
+            def edit_raster(*args,**kwargs):
+                if name in ("ellipse","rectangle","path") and inspect.signature(original).bind(*args,**kwargs).arguments.get("name") is not None:
+                    return original(*args,**kwargs)
+                raise ValueError("Select a paint layer or rasterize the object before editing its pixels")
+            value = edit_raster
         if name not in OPERATIONS or self.__dict__.get("_recording") is None:
             return value
         @wraps(value)

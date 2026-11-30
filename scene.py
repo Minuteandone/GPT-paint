@@ -37,6 +37,49 @@ def pose(x=0,y=0,angle=0,sx=1,sy=1,pivot=(0,0)):
     return (c*sx,s*sx,-s*sy,c*sy,x+px-c*sx*px+s*sy*py,y+py-s*sx*px-c*sy*py)
 
 
+def local_geometry(commands,width,height):
+    """Extend the local coordinate plane to include off-canvas control points."""
+    xs,ys = [0,width],[0,height]
+    for cmd in commands:
+        coordinates = []
+        for key in ("box","points","controls","commands","start","end"):
+            if key not in cmd:
+                continue
+            value = cmd[key]
+            if key in ("box","start","end"):
+                coordinates.extend(zip(value[::2],value[1::2]))
+            elif key=="commands":
+                for op,*vals in value:
+                    coordinates.extend(zip(vals[::2],vals[1::2]))
+            else:
+                coordinates.extend(value)
+        if "x" in cmd and "y" in cmd:
+            coordinates.append((cmd["x"],cmd["y"]))
+        margin = math.ceil(cmd.get("width",1))+1
+        for x,y in coordinates:
+            xs.extend((math.floor(x)-margin,math.ceil(x)+margin))
+            ys.extend((math.floor(y)-margin,math.ceil(y)+margin))
+    l,t = min(xs),min(ys)
+    if l==0 and t==0:
+        return 0,0,max(xs),max(ys),commands
+    shifted = copy.deepcopy(commands)
+    def shift_values(values):
+        return [v-(l if i%2==0 else t) for i,v in enumerate(values)]
+    for cmd in shifted:
+        for key in ("box","start","end"):
+            if key in cmd:
+                cmd[key] = shift_values(cmd[key])
+        for key in ("points","controls"):
+            if key in cmd:
+                cmd[key] = [shift_values(p) for p in cmd[key]]
+        if "commands" in cmd:
+            cmd["commands"] = [[op,*shift_values(v)] for op,*v in cmd["commands"]]
+        if "x" in cmd:
+            cmd["x"] -= l
+            cmd["y"] -= t
+    return l,t,max(xs)-l,max(ys)-t,shifted
+
+
 class Object:
     def __init__(self,canvas,name):
         self.canvas,self.name = canvas,name
@@ -150,6 +193,8 @@ class Scene:
             if previous and previous[0] is layer and previous[1]==fingerprint:
                 layer.update(opacity=opacity,visible=visible)
                 continue
+            left,top,sw,sh,commands = local_geometry(n["commands"],sw,sh)
+            matrix = compose(matrix,(1,0,0,1,left,top))
             local = Drawing(sw,sh)
             local.quality = self.quality
             if "raster" in n:
@@ -157,8 +202,8 @@ class Scene:
                 raw = zlib.decompressobj().decompress(base64.b64decode(n["raster"]),4*w*h+1)
                 if len(raw)!=4*w*h:
                     raise ValueError("Invalid object raster")
-                local.paste((w,h,raw),0,0)
-            for cmd in n["commands"]:
+                local.paste((w,h,raw),-left,-top)
+            for cmd in commands:
                 args = dict(cmd)
                 op = args.pop("op")
                 if op not in ("ellipse","rectangle","polygon","path","stroke","curve","text","pixel","gradient","fill"):
