@@ -267,6 +267,7 @@ class Workshop(unittest.TestCase):
         go("load_brush",name="stamp2",path=p("brush.json"))
         go("brush",points=pts,color="#fff",preset="stamp2")
         go("effect",kind="glow")
+        go("smudge",points=pts)
         go("perspective",source=quad,destination=quad)
         go("deform_mesh",source=quad,destination=quad,triangles=[[0,1,2],[0,2,3]])
         go("set_mask",index=0)
@@ -319,3 +320,17 @@ class Workshop(unittest.TestCase):
                         {"op":"activate","index":123}):
             with self.assertRaisesRegex(ValueError,"Command 1"):
                 dispatch(c,[command])
+
+    def test_tile_history_dedup_and_asset_rollback(self):
+        c = Canvas(128,128)
+        c.checkpoint()
+        c.pixel(2,2,"#fff")
+        c.checkpoint()
+        self.assertIs(c._undo[0].files["0.rgba"][-1],c._undo[1].files["0.rgba"][-1])
+        c.add_object("root")
+        c.add_object("child",parent="root")
+        c.add_object("other/child")
+        names = [l["name"] for l in c.layers]
+        with self.assertRaises(ValueError):
+            c.duplicate_object("root","other")
+        self.assertEqual(names,[l["name"] for l in c.layers])

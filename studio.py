@@ -152,3 +152,28 @@ class Canvas(AgentTools,Geometry,Painting,Animation,Scene,Project,Drawing):
             changes = {k:v for k,v in (("opacity",opacity),("visible",visible)) if v is not None}
             if changes:
                 self.edit_object(layer["node"]["name"],**changes)
+
+    def smudge(self,points,radius=3,strength=.5):
+        """Drag pigment along a stroke by picking up and mixing local neighborhoods."""
+        if not 0<radius<=64 or not 0<=strength<=1:
+            raise ValueError("Invalid smudge radius or strength")
+        import math
+        points = list(points)
+        if len(points)<2:
+            return
+        x,y = (round(v) for v in points[0])
+        offsets = [(u,v) for u in range(-radius,radius+1) for v in range(-radius,radius+1)
+                   if u*u+v*v<=radius*radius]
+        carried = {p:self.sample(x+p[0],y+p[1]) for p in offsets if self._inside(x+p[0],y+p[1])}
+        for (a,b),(u,v) in zip(points,points[1:]):
+            steps = max(1,math.ceil(math.hypot(u-a,v-b)))
+            for step in range(1,steps+1):
+                x,y = round(a+(u-a)*step/steps),round(b+(v-b)*step/steps)
+                for off in offsets:
+                    i,j = x+off[0],y+off[1]
+                    if self._inside(i,j):
+                        local = self.sample(i,j)
+                        ink = carried.get(off,local)
+                        weight = strength*(1-math.hypot(*off)/(radius+1))
+                        self.pixel(i,j,ink,coverage=weight)
+                        carried[off] = bytes(round(.75*m+.25*n) for m,n in zip(ink,local))

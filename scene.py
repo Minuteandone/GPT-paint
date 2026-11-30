@@ -52,6 +52,10 @@ class Object:
         return self.canvas.edit_object(self.name,tint="#"+rgba(color).hex())
 
     def replace(self,commands):
+        if commands and not isinstance(commands[0],dict):
+            prior = self.canvas._node(self.name)["commands"]
+            style = next((cmd for cmd in prior if cmd["op"]=="path"),{})
+            commands = [dict(style,op="path",commands=commands,color=style.get("color","#fff"))]
         return self.canvas.edit_object(self.name,commands=commands)
 
     def duplicate(self,name):
@@ -179,8 +183,14 @@ class Scene:
             for child in nodes:
                 if child["parent"]==old:
                     clone(child["name"],new+"/"+child["name"],new)
-        clone(source,name,self._node(source)["parent"])
-        self.refresh_objects()
+        count,active = len(self.layers),self.active
+        try:
+            clone(source,name,self._node(source)["parent"])
+            self.refresh_objects()
+        except Exception:
+            del self.layers[count:]
+            self.active = active
+            raise
         return self.object(name)
 
     def rasterize(self,name):
@@ -220,10 +230,16 @@ class Scene:
 
     def load_asset(self,path,prefix=""):
         nodes = json.loads(Path(path).read_text(encoding="utf-8"))
-        for n in nodes:
-            n["name"] = prefix+n["name"]
-            if n["parent"] is not None:
-                n["parent"] = prefix+n["parent"]
-            self.add_object(n["name"],parent=n["parent"])
-            self.layers[-1]["node"] = n
-        self.refresh_objects()
+        count,active = len(self.layers),self.active
+        try:
+            for n in nodes:
+                n["name"] = prefix+n["name"]
+                if n["parent"] is not None:
+                    n["parent"] = prefix+n["parent"]
+                self.add_object(n["name"],parent=n["parent"])
+                self.layers[-1]["node"] = n
+            self.refresh_objects()
+        except Exception:
+            del self.layers[count:]
+            self.active = active
+            raise

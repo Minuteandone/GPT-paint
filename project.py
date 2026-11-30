@@ -2,6 +2,7 @@
 import hashlib
 import struct
 import zlib
+from history import Snapshot, WeakValueDictionary
 from sparse import SparseRaster
 from raster_core import png_chunk
 import io
@@ -27,6 +28,7 @@ class Project:
         self.frames = []
         self.loop = 0
         self._tiles = {}
+        self._history_tiles = WeakValueDictionary()
         self.render_seconds = 0
         super().__init__(width,height,background)
 
@@ -57,12 +59,12 @@ class Project:
                 z.writestr("thumbnail.png",b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",header)+png_chunk(b"IDAT",zlib.compress(rows))+png_chunk(b"IEND",b""))
                 for key,stack in (("undo",self._undo),("redo",self._redo)):
                     for i,data in enumerate(stack):
-                        z.writestr(f"{key}/{i}",data,zipfile.ZIP_STORED)
+                        z.writestr(f"{key}/{i}",data.encode(),zipfile.ZIP_STORED)
 
     def _snapshot(self):
         buf = io.BytesIO()
         self._archive(buf,False)
-        return buf.getvalue()
+        return Snapshot(buf.getvalue(),self._history_tiles)
 
     def checkpoint(self):
         self._undo.append(self._snapshot())
@@ -73,12 +75,12 @@ class Project:
     def _restore(self,source,target):
         if not source:
             return False
-        restored = type(self).load(io.BytesIO(source[-1]))
+        restored = type(self).load(io.BytesIO(source[-1].encode()))
         target.append(self._snapshot())
         source.pop()
-        undo,redo = self._undo,self._redo
+        undo,redo,pool = self._undo,self._redo,self._history_tiles
         self.__dict__.update(restored.__dict__)
-        self._undo,self._redo = undo,redo
+        self._undo,self._redo,self._history_tiles = undo,redo,pool
         return True
 
     def save(self,path):
@@ -129,7 +131,7 @@ class Project:
                     setattr(c,field,m[field])
             for key,stack in (("undo",c._undo),("redo",c._redo)):
                 names = [n for n in z.namelist() if n.startswith(key+"/")]
-                stack.extend(z.read(n) for n in sorted(names,key=lambda s:int(s.split("/")[1])))
+                stack.extend(Snapshot(z.read(n),c._history_tiles) for n in sorted(names,key=lambda s:int(s.split("/")[1])))
             return c
 
     def set_mask(self,index=None,invert=False):
@@ -239,7 +241,7 @@ class Project:
     def statistics(self):
         return dict(layers=len(self.layers),frames=len(self.frames),
                     raster_bytes=sum((sum(map(len,l["pixels"].blocks.values())) if isinstance(l["pixels"],SparseRaster) else len(l["pixels"]))+len(l.get("mask",())) for l in self.layers),
-                    history_bytes=sum(map(len,self._undo+self._redo)),last_render_seconds=self.render_seconds)
+                    history_bytes=sum(len(tile.data) for tile in self._history_tiles.values()),last_render_seconds=self.render_seconds)
 
     def compact_layer(self):
         """Keep only occupied 4 KiB blocks until a whole-layer edit replaces the buffer."""
