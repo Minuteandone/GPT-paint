@@ -301,10 +301,17 @@ class Canvas(RasterCanvas):
             raise ValueError("Difference requires matching canvas dimensions")
         mask = Canvas(self.width,self.height)
         a,b = self.render(),other.render()
+        totals = [0]*4
+        peak = 0
         for i in range(0,len(a),4):
             if a[i:i+4]!=b[i:i+4]:
+                delta = [abs(a[i+c]-b[i+c]) for c in range(4)]
+                peak = max(peak,*delta)
+                totals = [n+d for n,d in zip(totals,delta)]
                 mask.pixels[i:i+4] = bytes((255,0,160,255))
         if path is not None:
             mask.export(path)
         info = mask.layer_info(colors=0)
-        return {"changed_pixels":info["occupied_pixels"],"bounds":info["bounds"]}
+        return {"changed_pixels":info["occupied_pixels"],"bounds":info["bounds"],"max_channel_delta":peak,
+                "mean_absolute_rgba_delta":[v/(self.width*self.height) for v in totals],
+                "changed_percent":100*info["occupied_pixels"]/(self.width*self.height)}

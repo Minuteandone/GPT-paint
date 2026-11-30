@@ -83,7 +83,7 @@ class Scene:
         previous = self.active
         self.add_layer(name)
         self.layers[-1]["node"] = dict(name=name,parent=parent,commands=list(commands),
-            pivot=list(pivot),anchors=dict(anchors or {}),tags=list(tags),x=0,y=0,sx=1,sy=1,
+            source_size=[self.width,self.height],pivot=list(pivot),anchors=dict(anchors or {}),tags=list(tags),x=0,y=0,sx=1,sy=1,
             angle=0,opacity=1,visible=True,tint=None,attachment=None,keys={})
         try:
             self.refresh_objects()
@@ -107,6 +107,7 @@ class Scene:
             matrix = compose(parent,matrix)
             opacity *= alpha
             visible = visible and shown
+        matrix = compose(n.get("basis",IDENTITY),matrix)
         return matrix,opacity,visible
 
     def anchor(self,name,anchor):
@@ -135,7 +136,8 @@ class Scene:
             if not n:
                 continue
             matrix,opacity,visible = self._world(n["name"])
-            local = Drawing(self.width,self.height)
+            sw,sh = n.get("source_size",(self.width,self.height))
+            local = Drawing(sw,sh)
             local.quality = self.quality
             if "raster" in n:
                 w,h = n["raster_size"]
@@ -155,14 +157,14 @@ class Scene:
                 for i in range(0,len(src),4):
                     if src[i+3]:
                         src[i:i+4] = color[:3]+bytes([round(src[i+3]*color[3]/255)])
-            if matrix != IDENTITY:
+            if matrix != IDENTITY or (sw,sh)!=(self.width,self.height):
                 inv = inverse(matrix)
-                dst = bytearray(len(src))
+                dst = bytearray(4*self.width*self.height)
                 for y in range(self.height):
                     for x in range(self.width):
                         u,v = map(math.floor,point(inv,(x+.5,y+.5)))
-                        if 0<=u<self.width and 0<=v<self.height:
-                            i,j = 4*(y*self.width+x),4*(v*self.width+u)
+                        if 0<=u<sw and 0<=v<sh:
+                            i,j = 4*(y*self.width+x),4*(v*sw+u)
                             dst[i:i+4] = src[j:j+4]
                 src = dst
             layer.update(pixels=src,opacity=opacity,visible=visible)

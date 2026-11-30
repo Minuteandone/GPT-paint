@@ -1,5 +1,9 @@
 """Versioned project archives, compressed edit history and cached tile composites."""
 import hashlib
+import struct
+import zlib
+from sparse import SparseRaster
+from raster_core import png_chunk
 import io
 import json
 import os
@@ -31,7 +35,13 @@ class Project:
             layers = []
             for i,layer in enumerate(self.layers):
                 layers.append({k:v for k,v in layer.items() if k not in ("pixels","mask")})
-                z.writestr(f"{i}.rgba",layer["pixels"])
+                pixels = layer["pixels"]
+                if isinstance(pixels,SparseRaster):
+                    layers[-1]["sparse_blocks"] = list(pixels.blocks)
+                    for n,block in pixels.blocks.items():
+                        z.writestr(f"{i}/{n}.block",block)
+                else:
+                    z.writestr(f"{i}.rgba",pixels)
                 if "mask" in layer:
                     z.writestr(f"{i}.mask",layer["mask"])
             meta = dict(version=2,width=self.width,height=self.height,active=self.active,
@@ -39,6 +49,12 @@ class Project:
                         palette=self.palette,brushes=self.brushes,fonts=self.fonts,frames=self.frames,loop=self.loop)
             z.writestr("project.json",json.dumps(meta))
             if history:
+                w,h = self.width,self.height
+                ratio = min(1,96/max(w,h))
+                tw,th = max(1,round(w*ratio)),max(1,round(h*ratio))
+                rows = b"".join(b"\0"+b"".join(self._compose(4*((j*h//th)*w+x*w//tw)) for x in range(tw)) for j in range(th))
+                header = struct.pack(">IIBBBBB",tw,th,8,6,0,0,0)
+                z.writestr("thumbnail.png",b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",header)+png_chunk(b"IDAT",zlib.compress(rows))+png_chunk(b"IEND",b""))
                 for key,stack in (("undo",self._undo),("redo",self._redo)):
                     for i,data in enumerate(stack):
                         z.writestr(f"{key}/{i}",data,zipfile.ZIP_STORED)
@@ -90,6 +106,18 @@ class Project:
             for i,layer in enumerate(layers):
                 for key,suffix,size in (("pixels","rgba",count*4),("mask","mask",count)):
                     name = f"{i}.{suffix}"
+                    if key=="pixels" and "sparse_blocks" in layer:
+                        pixels = SparseRaster(b"")
+                        pixels.length = size
+                        for n in layer.pop("sparse_blocks"):
+                            if not isinstance(n,int) or not 0<=n*pixels.block_size<size:
+                                raise ValueError("Invalid sparse tile")
+                            block = z.read(f"{i}/{n}.block")
+                            if len(block)!=min(size-n*pixels.block_size,pixels.block_size):
+                                raise ValueError("Invalid sparse tile length")
+                            pixels.blocks[n] = bytearray(block)
+                        layer[key] = pixels
+                        continue
                     if key=="mask" and name not in z.namelist():
                         continue
                     if z.getinfo(name).file_size!=size:
@@ -177,7 +205,7 @@ class Project:
                         if src is not None:
                             digest.update(src["pixels"][4*a+3:4*b:4])
                     digest.update(str((layer["mode"],layer["opacity"],"mask" in layer)).encode())
-                    digest.update(memoryview(layer["pixels"])[4*a:4*b])
+                    digest.update(layer["pixels"][4*a:4*b])
                     if "mask" in layer:
                         digest.update(memoryview(layer["mask"])[a:b])
             key = digest.digest()
@@ -205,5 +233,17 @@ class Project:
 
     def statistics(self):
         return dict(layers=len(self.layers),frames=len(self.frames),
-                    raster_bytes=sum(len(l["pixels"])+len(l.get("mask",())) for l in self.layers),
+                    raster_bytes=sum((sum(map(len,l["pixels"].blocks.values())) if isinstance(l["pixels"],SparseRaster) else len(l["pixels"]))+len(l.get("mask",())) for l in self.layers),
                     history_bytes=sum(map(len,self._undo+self._redo)),last_render_seconds=self.render_seconds)
+
+    def compact_layer(self):
+        """Keep only occupied 4 KiB blocks until a whole-layer edit replaces the buffer."""
+        from sparse import SparseRaster
+        layer = self.layers[self.active]
+        if not isinstance(layer["pixels"],SparseRaster):
+            layer["pixels"] = SparseRaster(layer["pixels"])
+
+    def project_thumbnail(self,path):
+        """Extract the stored PNG thumbnail without opening any layer raster."""
+        with zipfile.ZipFile(path) as archive:
+            return archive.read("thumbnail.png")

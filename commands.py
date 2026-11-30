@@ -13,7 +13,7 @@ clear mask_from region_preview set_mask select_polygon name_color replace_color 
 duplicate_object rasterize align_objects save_asset load_asset tag_layer group_layers add_frame
 keyframe onion_skin contact_sheet export_animation define_brush brush pattern texture effect
 perspective deform_mesh set_quality set_loop define_font bitmap_text clip_to preview
-save_brush load_brush
+save_brush load_brush compact_layer
 """.split())
 REPORTS = {"sample","layer_info","difference","anchor","statistics","extract_palette","complementary"}
 

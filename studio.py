@@ -56,7 +56,7 @@ class Canvas(AgentTools,Geometry,Painting,Animation,Scene,Project,Drawing):
         for layer,part in zip(layers,names):
             node = copy.deepcopy(self._node(name))
             node.update(name=part,parent=name,opacity=layer["opacity"],visible=layer["visible"],
-                        raster=base64.b64encode(zlib.compress(layer["pixels"])).decode(),
+                        raster=base64.b64encode(zlib.compress(bytes(layer["pixels"]))).decode(),
                         raster_size=[self.width,self.height])
             layer["node"] = node
         self.refresh_objects()
@@ -98,3 +98,51 @@ class Canvas(AgentTools,Geometry,Painting,Animation,Scene,Project,Drawing):
         if "node" in layer:
             self.rasterize(layer["node"]["name"])
         super().delete_layer()
+
+    def _geometry_update(self,old_size,basis,box=None,method="nearest"):
+        """Carry auxiliary rasters and root coordinate systems through a canvas edit."""
+        import base64,zlib
+        from scene import compose,IDENTITY
+        def change(data):
+            tmp = Drawing(*old_size)
+            tmp.pixels[:] = data
+            if box is not None:
+                tmp.crop(box)
+            else:
+                tmp.resize(self.width,self.height,method)
+            return tmp.pixels
+        for layer in self.layers:
+            if "mask" in layer:
+                mask = layer["mask"]
+                pixels = bytearray(len(mask)*4)
+                pixels[3::4] = mask
+                layer["mask"] = change(pixels)[3::4]
+            node = layer.get("node")
+            if node is not None and node["parent"] is None:
+                node["basis"] = compose(basis,node.get("basis",IDENTITY))
+        for f in self.frames:
+            if "image" in f:
+                src = zlib.decompressobj().decompress(base64.b64decode(f["image"]),4*old_size[0]*old_size[1]+1)
+                if len(src)!=4*old_size[0]*old_size[1]:
+                    raise ValueError("Invalid captured frame")
+                f.update(image=base64.b64encode(zlib.compress(change(src))).decode(),size=[self.width,self.height])
+        self._tiles.clear()
+        self.refresh_objects()
+
+    def resize(self,width,height,method="nearest"):
+        old = self.width,self.height
+        super().resize(width,height,method)
+        self._geometry_update(old,(width/old[0],0,0,height/old[1],0,0),method=method)
+
+    def crop(self,box):
+        old = self.width,self.height
+        super().crop(box)
+        self._geometry_update(old,(1,0,0,1,-box[0],-box[1]),box)
+
+    def configure(self,name=None,opacity=None,mode=None,visible=None):
+        super().configure(name,opacity,mode,visible)
+        layer = self.layers[self.active]
+        if "node" in layer:
+            changes = {k:v for k,v in (("opacity",opacity),("visible",visible)) if v is not None}
+            if changes:
+                self.edit_object(layer["node"]["name"],**changes)
