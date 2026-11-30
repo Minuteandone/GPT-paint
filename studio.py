@@ -207,3 +207,76 @@ class Canvas(RasterCanvas):
         self.path([("M",r,cy),("C",r,cy+dy,cx+dx,b,cx,b),
                    ("C",cx-dx,b,l,cy+dy,l,cy),("C",l,cy-dy,cx-dx,t,cx,t),
                    ("C",cx+dx,t,r,cy-dy,r,cy)],color,outline,width,samples)
+
+    def layer_info(self, index=None, colors=5):
+        """Measure raw layer pixels. Bounds are exclusive; centroid uses pixel centers."""
+        from collections import Counter
+        if index is None:
+            index = self.active
+        if not 0 <= index < len(self.layers) or colors < 0:
+            raise ValueError("Invalid layer index or color count")
+        layer = self.layers[index]
+        data = layer["pixels"]
+        palette = Counter()
+        left,top,right,bottom = self.width,self.height,0,0
+        count = alpha = sum_x = sum_y = 0
+        for i in range(0,len(data),4):
+            a = data[i+3]
+            if a:
+                y,x = divmod(i//4,self.width)
+                left,top = min(left,x),min(top,y)
+                right,bottom = max(right,x+1),max(bottom,y+1)
+                count += 1
+                alpha += a
+                sum_x += x*a
+                sum_y += y*a
+                if colors:
+                    palette[data[i:i+4].hex()] += 1
+        return dict(index=index,name=layer["name"],bounds=[left,top,right,bottom] if count else None,
+                    occupied_pixels=count,centroid=[sum_x/alpha+.5,sum_y/alpha+.5] if count else None,
+                    transparent_percent=100*(1-count/(self.width*self.height)),
+                    dominant_colors=[["#"+color,n] for color,n in palette.most_common(colors)])
+
+    def region_preview(self, path, box=None, scale=1, grid=None):
+        """Export an enlarged composite crop. Labels use original canvas coordinates."""
+        if not isinstance(scale,int) or scale<1:
+            raise ValueError("scale must be a positive integer")
+        if grid is not None and (not isinstance(grid,int) or grid<1):
+            raise ValueError("grid must be a positive integer")
+        l,t,r,b = box if box is not None else (0,0,self.width,self.height)
+        if not (0<=l<r<=self.width and 0<=t<b<=self.height):
+            raise ValueError("Preview region outside canvas")
+        out = Canvas(r-l,b-t)
+        out.pixels[:] = b"".join(self.sample(x,y,True) for y in range(t,b) for x in range(l,r))
+        out.resize((r-l)*scale,(b-t)*scale)
+        if grid:
+            def label(x,y,n):
+                out.rectangle((x,y,x+4*len(str(n)),y+6),"#142034")
+                out.text(x,y,str(n),"#fff")
+            for x in range((-l)%grid,r-l,grid):
+                u = x*scale
+                out.stroke([(u,0),(u,out.height-1)],"#f9eb9d99")
+            for y in range((-t)%grid,b-t,grid):
+                v = y*scale
+                out.stroke([(0,v),(out.width-1,v)],"#f9eb9d99")
+            for x in range((-l)%grid,r-l,grid):
+                label(x*scale+1,0,x+l)
+            for y in range((-t)%grid,b-t,grid):
+                label(0,y*scale+1,y+t)
+        out.export(path)
+
+    def difference(self, other, path=None):
+        """Compare flattened projects. Optional PNG marks changed pixels in magenta."""
+        if isinstance(other,(str,bytes)) or hasattr(other,"__fspath__"):
+            other = Canvas.load(other)
+        if (self.width,self.height)!=(other.width,other.height):
+            raise ValueError("Difference requires matching canvas dimensions")
+        mask = Canvas(self.width,self.height)
+        a,b = self.render(),other.render()
+        for i in range(0,len(a),4):
+            if a[i:i+4]!=b[i:i+4]:
+                mask.pixels[i:i+4] = bytes((255,0,160,255))
+        if path is not None:
+            mask.export(path)
+        info = mask.layer_info(colors=0)
+        return {"changed_pixels":info["occupied_pixels"],"bounds":info["bounds"]}
